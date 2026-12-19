@@ -32,14 +32,24 @@ import {
   Minus,
   Strikethrough,
   Underline,
-  X,
+  ArrowUpRight,
+  Columns2,
+  Eye,
 } from "lucide-react";
-import type { Question } from "../lib/algotop";
+import { buildQuestionUrl, type Question, type MasteryRating } from "../lib/algotop";
+import { formatCount } from "../lib/frequency";
+import { useCompactLayout } from "../hooks/useCompactLayout";
+import { Difficulty, DoneButton, MasteryStars } from "./QuestionControls";
+import { PracticeDialog } from "./PracticeDialog";
 import { makeNoteImageFilename, type QuestionNote } from "../lib/notes";
 
 type NoteEditorDialogProps = {
   question: Question;
   note?: QuestionNote;
+  dark: boolean;
+  storageError: boolean;
+  onDone: (question: Question, done: boolean) => void;
+  onRate: (question: Question, rating: MasteryRating) => void;
   value: string;
   onChange: (value: string) => void;
   onClose: () => void;
@@ -64,9 +74,7 @@ const CODE_LANGUAGES = [
     name: "JavaScript",
     alias: ["js", "jsx"],
     load: () =>
-      import("@codemirror/lang-javascript").then(({ javascript }) =>
-        javascript({ jsx: true }),
-      ),
+      import("@codemirror/lang-javascript").then(({ javascript }) => javascript({ jsx: true })),
   }),
   LanguageDescription.of({
     name: "TypeScript",
@@ -199,12 +207,7 @@ function renderInlineMarkdown(text: string) {
       const link = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
       if (link) {
         nodes.push(
-          <a
-            href={link[2]}
-            key={`${match.index}-link`}
-            target="_blank"
-            rel="noreferrer"
-          >
+          <a href={link[2]} key={`${match.index}-link`} target="_blank" rel="noreferrer">
             {link[1]}
           </a>,
         );
@@ -346,9 +349,7 @@ function MarkdownPreview({
       index += 1;
     }
 
-    blocks.push(
-      <p key={`paragraph-${index}`}>{renderInlineMarkdown(paragraph.join(" "))}</p>,
-    );
+    blocks.push(<p key={`paragraph-${index}`}>{renderInlineMarkdown(paragraph.join(" "))}</p>);
   }
 
   return (
@@ -361,6 +362,10 @@ function MarkdownPreview({
 export function NoteEditorDialog({
   question,
   note,
+  dark,
+  storageError,
+  onDone,
+  onRate,
   value,
   onChange,
   onClose,
@@ -371,9 +376,19 @@ export function NoteEditorDialog({
   const [isCopying, setIsCopying] = useState(false);
   const [isExportingImage, setIsExportingImage] = useState(false);
   const [isFocusMode, setIsFocusMode] = useState(false);
+  const [previewOnly, setPreviewOnly] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [message, setMessage] = useState("");
+  const compact = useCompactLayout();
+  const split = expanded && !compact;
+  const url = buildQuestionUrl(question);
   const canExport = Boolean(note?.content.trim());
   const editorExtensions = useMemo(
-    () => [markdown({ codeLanguages: CODE_LANGUAGES }), EditorView.lineWrapping],
+    () => [
+      markdown({ codeLanguages: CODE_LANGUAGES }),
+      EditorView.lineWrapping,
+      EditorView.contentAttributes.of({ "aria-label": "Markdown 笔记" }),
+    ],
     [],
   );
 
@@ -476,6 +491,9 @@ export function NoteEditorDialog({
     setIsCopying(true);
     try {
       await window.navigator.clipboard.writeText(value);
+      setMessage("已复制");
+    } catch {
+      setMessage("无法复制，请检查剪贴板权限");
     } finally {
       window.setTimeout(() => setIsCopying(false), 900);
     }
@@ -491,13 +509,18 @@ export function NoteEditorDialog({
       const { toPng } = await import("html-to-image");
       const rect = preview.getBoundingClientRect();
       const exportWidth = Math.ceil(Math.max(rect.width, preview.clientWidth));
-      const exportHeight = Math.ceil(preview.scrollHeight);
+      // scrollHeight is at least the viewport height. Measure the content
+      // itself, accounting for a preview that has already been scrolled.
+      const lastBlock = preview.lastElementChild!;
+      const bottom = lastBlock.getBoundingClientRect().bottom - rect.top + preview.scrollTop;
+      const style = window.getComputedStyle(preview);
+      const exportHeight = Math.ceil(bottom + parseFloat(style.paddingBottom));
       const dataUrl = await toPng(preview, {
         cacheBust: true,
         pixelRatio: 2,
         width: exportWidth,
         height: exportHeight,
-        backgroundColor: window.getComputedStyle(preview).backgroundColor,
+        backgroundColor: style.backgroundColor,
         style: {
           width: `${exportWidth}px`,
           height: `${exportHeight}px`,
@@ -507,189 +530,223 @@ export function NoteEditorDialog({
       });
 
       downloadDataUrl(dataUrl, makeNoteImageFilename(question));
+      setMessage("");
+    } catch {
+      setMessage("图片导出失败，请重试");
     } finally {
       setIsExportingImage(false);
     }
   }
 
   return (
-    <section
-      className={isFocusMode ? "note-dialog is-focus-mode" : "note-dialog"}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="note-dialog-title"
+    <PracticeDialog
+      className={"drawer" + (split ? " expanded" : "") + (isFocusMode ? " fullscreen" : "")}
+      title={
+        <>
+          <small>{question.displayId}</small>
+          {question.title}
+        </>
+      }
+      onClose={onClose}
     >
-      <header className="note-dialog-head">
-        <div>
-          <span>{question.displayId}</span>
-          <h2 id="note-dialog-title">{question.title}</h2>
-        </div>
-        <div className="note-window-actions">
-          <time>{formatUpdatedAt(note?.updatedAt)}</time>
-          <button
-            className="editor-icon-button"
-            type="button"
-            onClick={onClose}
-            aria-label="关闭"
-            title="关闭"
-          >
-            <X size={16} strokeWidth={1.8} />
-          </button>
-        </div>
-      </header>
-
-      <div className="note-editor-shell">
-        <div className="note-editor-bar">
-          <div className="note-toolbar-left">
-            <div className="note-tools" aria-label="笔记格式">
-              <button
-                className="editor-icon-button"
-                type="button"
-                onClick={() => replaceSelection("## ", "", "小标题")}
-                aria-label="小标题"
-                title="小标题"
-              >
-                <Heading2 size={16} strokeWidth={1.8} />
-              </button>
-              <button
-                className="editor-icon-button"
-                type="button"
-                onClick={() => replaceSelection("**", "**", "重点")}
-                aria-label="加粗"
-                title="加粗"
-              >
-                <Bold size={16} strokeWidth={1.8} />
-              </button>
-              <button
-                className="editor-icon-button"
-                type="button"
-                onClick={() => replaceSelection("~~", "~~", "删除线")}
-                aria-label="删除线"
-                title="删除线"
-              >
-                <Strikethrough size={16} strokeWidth={1.8} />
-              </button>
-              <button
-                className="editor-icon-button"
-                type="button"
-                onClick={() => replaceSelection("<u>", "</u>", "下划线")}
-                aria-label="下划线"
-                title="下划线"
-              >
-                <Underline size={16} strokeWidth={1.8} />
-              </button>
-              <button
-                className="editor-icon-button"
-                type="button"
-                onClick={updateUnorderedListSelection}
-                aria-label="无序列表"
-                title="无序列表"
-              >
-                <List size={16} strokeWidth={1.8} />
-              </button>
-              <button
-                className="editor-icon-button"
-                type="button"
-                onClick={updateOrderedListSelection}
-                aria-label="有序列表"
-                title="有序列表"
-              >
-                <ListOrdered size={16} strokeWidth={1.8} />
-              </button>
-              <button
-                className="editor-icon-button"
-                type="button"
-                onClick={insertDivider}
-                aria-label="分割线"
-                title="分割线"
-              >
-                <Minus size={16} strokeWidth={1.8} />
-              </button>
-              <button
-                className="editor-icon-button"
-                type="button"
-                onClick={updateCodeSelection}
-                aria-label="代码"
-                title="代码"
-              >
-                <Code2 size={16} strokeWidth={1.8} />
-              </button>
-            </div>
-
-            <span className="note-tool-separator" aria-hidden="true" />
-
-            <div className="note-tools" aria-label="笔记操作">
-              <button
-                className="editor-icon-button"
-                type="button"
-                onClick={copyAll}
-                disabled={!value || isCopying}
-                aria-label="复制全部"
-                title={isCopying ? "已复制" : "复制全部"}
-              >
-                <Copy size={16} strokeWidth={1.8} />
-              </button>
-              <button
-                className="editor-icon-button"
-                type="button"
-                onClick={onExport}
-                disabled={!canExport}
-                aria-label="导出 Markdown"
-                title="导出 Markdown"
-              >
-                <Download size={16} strokeWidth={1.8} />
-              </button>
-              <button
-                className="editor-icon-button"
-                type="button"
-                onClick={exportPreviewImage}
-                disabled={!canExport || isExportingImage}
-                aria-label="导出图片"
-                title={isExportingImage ? "导出中" : "导出图片"}
-              >
-                <ImageDown size={16} strokeWidth={1.8} />
-              </button>
-            </div>
+      <div className="noteInfo">
+        <Difficulty question={question} />
+        <span>频度 {formatCount(question.frequency)}</span>
+        <span>{question.date || "—"}</span>
+        {url ? (
+          <a href={url} target="_blank" rel="noopener noreferrer">
+            打开原题
+            <ArrowUpRight aria-hidden />
+          </a>
+        ) : (
+          <span>原数据未附链接</span>
+        )}
+      </div>
+      <div className="row noteStatus">
+        <DoneButton question={question} showText onChange={onDone} />
+        <MasteryStars question={question} onChange={onRate} />
+      </div>
+      <div className="editorActions">
+        <div hidden={previewOnly}>
+          <div className="note-tools" aria-label="笔记格式">
+            <button
+              className="editor-icon-button"
+              type="button"
+              onClick={() => replaceSelection("## ", "", "小标题")}
+              aria-label="小标题"
+              title="小标题"
+            >
+              <Heading2 size={16} strokeWidth={1.8} />
+            </button>
+            <button
+              className="editor-icon-button"
+              type="button"
+              onClick={() => replaceSelection("**", "**", "重点")}
+              aria-label="加粗"
+              title="加粗"
+            >
+              <Bold size={16} strokeWidth={1.8} />
+            </button>
+            <button
+              className="editor-icon-button"
+              type="button"
+              onClick={() => replaceSelection("~~", "~~", "删除线")}
+              aria-label="删除线"
+              title="删除线"
+            >
+              <Strikethrough size={16} strokeWidth={1.8} />
+            </button>
+            <button
+              className="editor-icon-button"
+              type="button"
+              onClick={() => replaceSelection("<u>", "</u>", "下划线")}
+              aria-label="下划线"
+              title="下划线"
+            >
+              <Underline size={16} strokeWidth={1.8} />
+            </button>
+            <button
+              className="editor-icon-button"
+              type="button"
+              onClick={updateUnorderedListSelection}
+              aria-label="无序列表"
+              title="无序列表"
+            >
+              <List size={16} strokeWidth={1.8} />
+            </button>
+            <button
+              className="editor-icon-button"
+              type="button"
+              onClick={updateOrderedListSelection}
+              aria-label="有序列表"
+              title="有序列表"
+            >
+              <ListOrdered size={16} strokeWidth={1.8} />
+            </button>
+            <button
+              className="editor-icon-button"
+              type="button"
+              onClick={insertDivider}
+              aria-label="分割线"
+              title="分割线"
+            >
+              <Minus size={16} strokeWidth={1.8} />
+            </button>
+            <button
+              className="editor-icon-button"
+              type="button"
+              onClick={updateCodeSelection}
+              aria-label="代码"
+              title="代码"
+            >
+              <Code2 size={16} strokeWidth={1.8} />
+            </button>
           </div>
-
+        </div>
+        <div className="actions">
+          {!split && (
+            <button
+              className="op preview-switch"
+              aria-pressed={previewOnly}
+              aria-label={previewOnly ? "返回编辑" : "预览"}
+              title={previewOnly ? "返回编辑" : "预览"}
+              onClick={() => setPreviewOnly(!previewOnly)}
+            >
+              <Eye aria-hidden />
+              <span>{previewOnly ? "编辑" : "预览"}</span>
+            </button>
+          )}
+          {!compact && (
+            <button
+              className="icon"
+              aria-label="并排预览"
+              title="并排预览"
+              aria-pressed={split}
+              onClick={() => {
+                setExpanded(!split);
+                setPreviewOnly(false);
+              }}
+            >
+              <Columns2 aria-hidden />
+            </button>
+          )}
           <button
-            className="editor-icon-button"
-            type="button"
-            onClick={() => setIsFocusMode((current) => !current)}
+            className="icon"
             aria-label={isFocusMode ? "退出全屏" : "全屏写作"}
             title={isFocusMode ? "退出全屏" : "全屏写作"}
+            onClick={() => setIsFocusMode(!isFocusMode)}
           >
-            {isFocusMode ? (
-              <Minimize2 size={16} strokeWidth={1.8} />
-            ) : (
-              <Maximize2 size={16} strokeWidth={1.8} />
-            )}
+            {isFocusMode ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
           </button>
         </div>
-
-        <div className="note-workspace">
-          <section className="note-pane note-pane-editor" aria-label="编辑">
-            <CodeMirror
-              ref={editorRef}
-              className="note-code-editor"
-              value={value}
-              height="100%"
-              theme={githubDark}
-              extensions={editorExtensions}
-              basicSetup={{
-                foldGutter: false,
-                highlightActiveLineGutter: false,
-              }}
-              onChange={onChange}
-              placeholder="思路、复杂度、易错点..."
-              autoFocus
-            />
-          </section>
-          <section className="note-pane note-pane-preview" aria-label="预览">
-            <MarkdownPreview content={value} previewRef={previewRef} />
-          </section>
+      </div>
+      <div className="editor">
+        <section className="note-pane note-pane-editor" aria-label="编辑" hidden={previewOnly}>
+          <CodeMirror
+            ref={editorRef}
+            className="note-code-editor"
+            value={value}
+            height="100%"
+            theme={dark ? githubDark : "light"}
+            extensions={editorExtensions}
+            basicSetup={{
+              foldGutter: false,
+              highlightActiveLineGutter: false,
+              lineNumbers: false,
+            }}
+            onChange={(text) => {
+              setMessage("");
+              onChange(text);
+            }}
+            placeholder="思路、复杂度、易错点..."
+            autoFocus={!compact}
+          />
+        </section>
+        <section
+          className="note-pane note-pane-preview"
+          aria-label="笔记预览"
+          ref={(pane) => {
+            if (pane) pane.inert = !previewOnly && !split;
+          }}
+          aria-hidden={!previewOnly && !split}
+        >
+          <MarkdownPreview content={value} previewRef={previewRef} />
+        </section>
+      </div>
+      <div className="noteEnd row">
+        <span className="saveLabel" role="status" title={formatUpdatedAt(note?.updatedAt)}>
+          {storageError
+            ? "本页更改未保存，请及时导出"
+            : message || (canExport ? "已保存在本机" : "新笔记")}
+        </span>
+        <div className="actions">
+          <button
+            className="icon"
+            onClick={copyAll}
+            disabled={!value || isCopying}
+            aria-label="复制全部"
+            title="复制全部"
+          >
+            <Copy aria-hidden />
+          </button>
+          <button
+            className="icon"
+            onClick={exportPreviewImage}
+            disabled={!canExport || isExportingImage}
+            aria-label="导出图片"
+            title={isExportingImage ? "导出中" : "导出图片"}
+          >
+            <ImageDown aria-hidden />
+          </button>
+          <button className="op" onClick={onExport} disabled={!canExport} title="导出 Markdown">
+            <Download aria-hidden />
+            导出 .md
+          </button>
+          <button className="op solid" onClick={onClose}>
+            完成
+          </button>
         </div>
       </div>
-    </section>
+    </PracticeDialog>
   );
 }

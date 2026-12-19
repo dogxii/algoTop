@@ -22,7 +22,7 @@ export function LoginDialog({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <section className="login-dialog" role="dialog" aria-modal="true">
+      <section className="login-dialog" aria-label="GitHub 登录" role="dialog" aria-modal="true">
         <button
           className="icon-button dialog-close"
           type="button"

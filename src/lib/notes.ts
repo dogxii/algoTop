@@ -19,7 +19,7 @@ export function makeDefaultNoteContent(question: Question) {
     .replace(/\]/g, "\\]");
 
   return [
-    `## [${title}](${buildQuestionUrl(question)})`,
+    buildQuestionUrl(question) ? `## [${title}](${buildQuestionUrl(question)})` : `## ${title}`,
     "",
     "```",
     "// 代码写在这里",
@@ -83,7 +83,7 @@ export function makeNoteMarkdown(question: Question, note: QuestionNote) {
     "",
     content,
     "",
-    `[题目链接](${buildQuestionUrl(question)})`,
+    buildQuestionUrl(question) ? `[题目链接](${buildQuestionUrl(question)})` : "",
     "",
   ];
 

@@ -74,7 +74,10 @@ export function AccountMenu({
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setIsOpen(false);
+      if (event.key === "Escape") {
+        setIsOpen(false);
+        menuRef.current?.querySelector("button")?.focus();
+      }
     };
 
     window.addEventListener("pointerdown", handlePointerDown);
@@ -87,25 +90,27 @@ export function AccountMenu({
 
   function closeAndRun(action: () => void) {
     setIsOpen(false);
+    menuRef.current?.querySelector("button")?.focus();
     action();
   }
 
   return (
     <div className="account-menu" ref={menuRef}>
       <button
-        className={user ? "account-trigger avatar-trigger" : "account-trigger"}
+        className="account-trigger avatar-trigger"
         type="button"
         onClick={() => setIsOpen((current) => !current)}
         aria-label="我的"
         aria-expanded={isOpen}
-        aria-haspopup="menu"
+        title="我的"
       >
-        {user ? <img src={user.avatarUrl} alt="" /> : <span>我的</span>}
-        <ChevronDown size={13} strokeWidth={1.8} />
+        {user?.avatarUrl || localProfile.avatarUrl ? (
+          <img src={user?.avatarUrl || localProfile.avatarUrl} alt="" />
+        ) : <CircleUserRound size={21} strokeWidth={1.7} aria-hidden />}
       </button>
 
       {isOpen && (
-        <div className="account-popover" role="menu">
+        <div className="account-popover" role="group" aria-label="账户与设置">
           <div className="account-summary">
             {user ? (
               <button type="button" onClick={() => closeAndRun(onOpenProfile)}>
@@ -226,6 +231,7 @@ export function AccountMenu({
           {user && (
             <button
               className="account-row account-logout"
+              disabled={isSyncing}
               type="button"
               onClick={() => closeAndRun(onLogout)}
             >

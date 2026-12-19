@@ -80,6 +80,7 @@ export function NoteListDialog({
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="搜索笔记"
+              aria-label="搜索笔记"
             />
             {search && (
               <button
@@ -94,7 +95,7 @@ export function NoteListDialog({
             )}
           </label>
           <div className="notes-dialog-actions">
-            <button type="button" onClick={onExportNotes} disabled={notes.length === 0}>
+            <button type="button" aria-label="导出全部笔记" onClick={onExportNotes} disabled={notes.length === 0}>
               <Download size={15} strokeWidth={1.8} />
               <span>导出全部</span>
             </button>

@@ -54,7 +54,7 @@ function formatTime(value?: string) {
 
 function getSyncStatus(lastSyncedAt: string | undefined, syncMessage: string) {
   const syncedAt = formatTime(lastSyncedAt);
-  if (syncedAt) return syncedAt;
+  if (syncedAt) return syncMessage ? `${syncMessage} · ${syncedAt}` : syncedAt;
   return syncMessage;
 }
 
@@ -182,6 +182,7 @@ export function ProfileDialog({
   const shareRef = useRef<HTMLDivElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
+  const [fileError, setFileError] = useState("");
   const [isExportingImage, setIsExportingImage] = useState(false);
   const activityTotal = activityDays.reduce((total, item) => total + item.count, 0);
   const localName = localProfile.name.trim() || "本地用户";
@@ -196,6 +197,7 @@ export function ProfileDialog({
     if (!shareRef.current || isExportingImage) return;
 
     const target = shareRef.current;
+    setFileError("");
     setIsExportingImage(true);
     try {
       const { toPng } = await import("html-to-image");
@@ -221,19 +223,22 @@ export function ProfileDialog({
       const roundedDataUrl = await roundImageDataUrl(dataUrl, radius * 2);
 
       downloadDataUrl(roundedDataUrl, `algotop-record-${new Date().toISOString().slice(0, 10)}.png`);
+    } catch {
+      setFileError("图片导出失败，请重试");
     } finally {
       setIsExportingImage(false);
     }
   }
 
   async function updateLocalAvatar(file?: File) {
-    if (!file || !file.type.startsWith("image/")) return;
-
-    const avatarUrl = await makeAvatarDataUrl(file);
-    onLocalProfileChange({
-      ...localProfile,
-      avatarUrl,
-    });
+    if (!file) return;
+    setFileError("");
+    try {
+      const avatarUrl = await makeAvatarDataUrl(file);
+      onLocalProfileChange({ ...localProfile, avatarUrl });
+    } catch {
+      setFileError("头像读取失败，请选择有效图片");
+    }
   }
 
   return (
@@ -368,6 +373,7 @@ export function ProfileDialog({
               <div className="profile-section-title">
                 <span>数据</span>
               </div>
+              {fileError && <p role="alert" className="login-error">{fileError}</p>}
               <div className="profile-actions">
                 <button type="button" onClick={exportProfileImage} disabled={isExportingImage}>
                   <ImageDown size={15} strokeWidth={1.8} />
@@ -432,7 +438,7 @@ export function ProfileDialog({
             </section>
 
             {user && (
-              <button className="logout-button" type="button" onClick={onLogout}>
+              <button className="logout-button" type="button" onClick={onLogout} disabled={isSyncing}>
                 <LogOut size={15} strokeWidth={1.8} />
                 <span>退出登录</span>
               </button>
